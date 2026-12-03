@@ -573,3 +573,61 @@ edit=function(){
  return html.replace(needle,control);
 };
 document.head.insertAdjacentHTML('beforeend',`<style>.v10-label{display:block;margin:12px 0 6px;font-size:18px;font-weight:850;color:#385e46}.v10-row{display:flex;gap:9px}.v10-row input{min-width:0;font-size:20px;font-weight:750}.v10-row button{white-space:nowrap}@media(max-width:600px){.v10-row{flex-direction:column}}</style>`);
+
+
+/* V11 score breakdown: teacher scores, self-rating, participation bonus. */
+function v11Points(r){
+ const teacher=(r.scores||[]).reduce((sum,x)=>sum+(x===null?0:Number(x)||0),0);
+ const bonus=(r.plus||[]).reduce((sum,x)=>sum+(Number(x)||0),0);
+ const participation=Math.max(0,total(r)-teacher-bonus);
+ const self=Number.isInteger(r.v8WeeklySelfScore)&&r.v8WeeklySelfScore>=1&&r.v8WeeklySelfScore<=5?r.v8WeeklySelfScore:
+ (r.fridayBonusEnabled&&v7Reflected(r)?Math.round(Object.values(r.fridaySelfScores).reduce((a,b)=>a+Number(b),0)/Object.values(r.fridaySelfScores).length):null);
+ return {teacher,bonus,participation,self,total:teacher+bonus+participation};
+}
+function v11Summary(r,large=false){
+ const p=v11Points(r);
+ return '<div class="v11-breakdown '+(large?'v11-large':'')+'">'+
+ '<div><span>선생님 태도점수</span><strong>'+p.teacher+'점 <small>/ 25점</small></strong></div>'+
+ '<div><span>특별 칭찬 가산점</span><strong>+'+p.bonus+'점</strong></div>'+
+ '<div class="v11-self"><span>내가 생각한 자기평가</span><strong>'+(p.self===null?'아직 평가 전':p.self+'점 / 5점')+'</strong><small>선택한 점수 자체는 합산하지 않아요.</small></div>'+
+ '<div><span>자기평가 참여</span><strong>'+(p.participation?'+'+p.participation+'점':'미참여 (+0점)')+'</strong></div>'+
+ '<div class="v11-final"><span>이번 주 최종 합계</span><strong>'+p.total+'점</strong></div></div>';
+}
+const v11OldStageView=v8StageView;
+v8StageView=function(i,s,r){
+ const original=v11OldStageView(i,s,r);
+ if(v8Stage!==1)return original;
+ // The weekdays and reasons stay untouched; replace only the ambiguous total/self panel.
+ const begin=original.indexOf('<div class="v8-totals">');
+ const end=original.indexOf('<div class="v8-reflectcaption">',begin);
+ if(begin<0||end<0)return original;
+ const rating='<div class="v11-rate"><h2>나는 이번 주 약속을 몇 점만큼 지켰을까요?</h2>'+
+ '<div class="v8-selfbuttons">'+[1,2,3,4,5].map(n=>'<button class="'+(r.v8WeeklySelfScore===n?'chosen':'')+'" onclick="v8SetSelf('+i+','+n+')">'+n+'</button>').join('')+'</div>'+
+ '<p>내가 생각하는 점수는 자기이해를 위한 기록이에요. 평가에 참여하면 +1점을 받아요.</p></div>';
+ return original.slice(0,begin)+rating+v11Summary(r,true)+original.slice(end);
+};
+const v11OldEdit=edit;
+edit=function(){
+ const html=v11OldEdit(),r=record(selected);
+ return html.replace(/<div class="v8-scoretotal">[\s\S]*?<\/div>/,
+   '<div class="v8-scoretotal v11-edit-summary">'+v11Summary(r)+'</div>');
+};
+const v11OldHome=home;
+home=function(){
+ const html=v11OldHome();
+ return html.replace('월~금 각 5점 만점 · 특별 칭찬 점수는 기존 기록 그대로 유지 · 빈칸은 미평가입니다.',
+ '월~금 태도점수 25점 만점 · 가산점 별도 · 자기평가 점수는 합산하지 않으며 참여 시 +1점입니다. 빈칸은 미평가입니다.');
+};
+document.head.insertAdjacentHTML('beforeend',`<style>
+.v11-rate{background:#ecf6ea;border-radius:20px;padding:15px;margin:12px auto}.v11-rate h2{font-size:clamp(19px,2.6vw,32px);margin:4px 0 12px;color:#39634b}
+.v11-rate p{font-size:clamp(13px,1.65vw,20px);color:#57755d;margin:10px 0 0}
+.v11-breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px auto;max-width:980px;text-align:left}
+.v11-breakdown>div{border:1px solid #dfe9dc;border-radius:16px;padding:13px 18px;background:#f4f8ef;display:flex;flex-direction:column;gap:5px}
+.v11-breakdown span{font-weight:800;font-size:17px;color:#4b6854}.v11-breakdown strong{font-size:27px;color:#355844}
+.v11-breakdown strong small{font-size:15px;color:#668071}.v11-breakdown .v11-self{background:#f3f1ff;border-color:#e4ddf4}
+.v11-breakdown .v11-self small{font-size:12px;color:#70647f}.v11-breakdown .v11-final{grid-column:1/-1;display:flex;flex-direction:row;justify-content:space-between;align-items:center;background:#e3f3e5}
+.v11-breakdown .v11-final strong{font-size:33px;color:#27704b}.v11-large span{font-size:clamp(18px,1.8vw,25px)}
+.v11-large strong{font-size:clamp(25px,3vw,43px)}.v11-large .v11-final strong{font-size:clamp(35px,5vw,65px)}
+.v11-edit-summary{margin-top:12px}.v11-edit-summary .v11-breakdown{max-width:none}.v11-edit-summary .v11-breakdown strong{font-size:23px}
+@media(max-width:750px){.v11-breakdown{grid-template-columns:1fr}.v11-breakdown>div{padding:10px}.v11-large strong{font-size:29px}}
+</style>`);
