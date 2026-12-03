@@ -484,3 +484,71 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 .v8-nextmain{display:flex;justify-content:center;align-items:center;gap:28px;background:#f1f8ee;padding:23px;border-radius:23px}.v8-nextmain .v5-art,.v8-nextmain .v4-autoart{max-width:280px}.v8-stories{margin-top:20px}.v8-stories img{max-height:35vh;max-width:100%;object-fit:contain;cursor:zoom-in;border-radius:12px}.v8-stories h2{font-size:23px}.v8-stories .row{max-width:640px;margin:auto}
 @media(max-width:800px){.v8-stage-one,.v8-totals{grid-template-columns:1fr}.v8-stage-one{gap:8px}.v8-mainposter{max-height:32vh}.v8-scoregrid{gap:4px}.v8-scoregrid label{padding:5px}.v8-scoregrid select{font-size:20px}.v8-points{gap:4px}.v8-points>div{padding:7px 2px}.v8-points small{font-size:10px}.v8-selfbuttons button{min-width:38px}.v8-praise{flex-direction:column;min-height:30vh;padding:20px}.v8-nextmain{flex-direction:column}.v8-students button{padding:7px}}
 </style>`);
+
+
+/* V9 daily bonuses and short reasons: preserve existing score/bonus/notes. */
+function v9SetBonus(i,j,val){
+ const n=Number(val);
+ if(!Number.isInteger(n)||n<0||n>10)return;
+ const r=record(i);r.plus??=[0,0,0,0,0];r.plus[j]=n;
+ save();render();
+}
+function v9SetReason(i,j,val){
+ const r=record(i);r.publicNotes??=['','','','',''];
+ r.publicNotes[j]=val.slice(0,180);
+ save(); // deliberately avoid re-render while typing
+}
+function v9Reason(r,j){
+ return String(r.publicNotes?.[j]||'').trim();
+}
+function v9BaseCell(i,j){
+ const r=record(i),n=r.scores[j],note=v9Reason(r,j);
+ return '<div class="v9-scorecell"><select aria-label="'+esc(db.students[i].name)+' '+DAYS[j]+' 기본 점수" onchange="v8ScoreInput('+i+','+j+',this.value)">'+
+ '<option value="" '+(n===null?'selected':'')+'>—</option>'+
+ [0,1,2,3,4,5].map(x=>'<option value="'+x+'" '+(n===x?'selected':'')+'>'+x+'</option>').join('')+'</select>'+
+ '<label class="v9-bonuslabel"><span>가산점</span><select aria-label="'+esc(db.students[i].name)+' '+DAYS[j]+' 가산점" onchange="v9SetBonus('+i+','+j+',this.value)">'+
+ Array.from({length:11},(_,n)=>'<option value="'+n+'" '+(Number(r.plus?.[j]||0)===n?'selected':'')+'>'+(n?'+'+n:'없음')+'</option>').join('')+
+ '</select></label>'+
+ (note?'<small class="v9-note" title="'+esc(note)+'">'+esc(note)+'</small>':'')+
+ '</div>';
+}
+v8ScoreCell=v9BaseCell;
+const v9OldEdit=edit;
+edit=function(){
+ const html=v9OldEdit(),i=selected,r=record(i);
+ const needle='<div class="v8-scoretotal">';
+ const notes='<div class="v9-notes"><h3>요일별 점수 메모 <small>선택 · 발표 화면에 표시돼요</small></h3>'+
+ '<div class="v9-notesgrid">'+DAYS.map((d,j)=>
+ '<label><b>'+d+'요일</b><input maxlength="180" aria-label="'+d+'요일 점수 사유" placeholder="예: 친구를 도와줘서 +1 / 설명 도중 장난" value="'+esc(v9Reason(r,j))+'" oninput="v9SetReason('+i+','+j+',this.value)"></label>'
+ ).join('')+'</div></div>';
+ return html.replace(needle,notes+needle)
+ .replace('② 이번 주 점수','② 요일별 점수 · 가산점 · 간단한 사유');
+};
+const v9OldStageView=v8StageView;
+v8StageView=function(i,s,r){
+ const html=v9OldStageView(i,s,r);
+ if(v8Stage!==1)return html;
+ const begin=html.indexOf('<div class="v8-points">'),end=html.indexOf('<div class="v8-totals">',begin);
+ if(begin<0||end<0)return html;
+ const days='<div class="v8-points v9-presentpoints">'+DAYS.map((d,j)=>{
+   const score=r.scores[j],plus=Number(r.plus?.[j]||0),reason=v9Reason(r,j);
+   return '<div class="v9-daycard"><span>'+d+'요일</span><strong>'+(score===null?'—':score)+'</strong>'+
+   (plus?'<b class="v9-plus">+'+plus+'점</b>':'<small class="v9-normal">기본 5점</small>')+
+   '<div class="v9-dayreason">'+(reason?esc(reason).replace(/\n/g,'<br>'):'&nbsp;')+'</div></div>';
+ }).join('')+'</div>';
+ return html.slice(0,begin)+days+html.slice(end);
+};
+document.head.insertAdjacentHTML('beforeend',`<style>
+.v9-scorecell{display:grid;gap:5px;justify-items:stretch;min-width:80px}
+.v9-scorecell>select{width:100%;max-width:none}
+.v9-bonuslabel{display:flex;align-items:center;justify-content:center;gap:4px;font-size:12px;color:#507756;font-weight:750}
+.v9-bonuslabel select{width:75px;padding:5px 2px;font-size:14px;text-align:center;background:#edf7e8;border-color:#c7ddc3}
+.v9-note{color:#536b59;font-size:12px;line-height:1.35;background:#f0f5e9;padding:6px;border-radius:7px;max-width:155px;white-space:normal;overflow-wrap:anywhere}
+.v9-notes{margin-top:18px;border-top:1px solid #e4eadd;padding-top:15px}.v9-notes h3{font-size:20px;margin:0 0 11px}.v9-notes h3 small{font-size:13px;color:#708375}
+.v9-notesgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.v9-notesgrid label{display:grid;gap:7px;font-size:15px}.v9-notesgrid input{padding:10px;min-width:0;font-size:14px}
+.v9-presentpoints .v9-daycard{padding:12px 7px;align-content:start;gap:5px}
+.v9-daycard strong{font-size:clamp(38px,5vw,72px)}.v9-plus{font-size:clamp(17px,2.2vw,27px);color:#267845;background:#dff3df;border-radius:10px;padding:4px}
+.v9-normal{font-size:13px;color:#7a897a}.v9-dayreason{font-size:clamp(13px,1.55vw,20px);font-weight:750;line-height:1.5;min-height:3em;border-top:1px solid #dfe5d9;padding-top:9px;word-break:keep-all;overflow-wrap:anywhere}
+@media(max-width:900px){.v9-notesgrid{grid-template-columns:repeat(2,1fr)}.v9-presentpoints .v9-daycard{padding:9px 4px}.v9-dayreason{font-size:13px}}
+</style>`);
