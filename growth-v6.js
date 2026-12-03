@@ -552,3 +552,24 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 .v9-normal{font-size:13px;color:#7a897a}.v9-dayreason{font-size:clamp(13px,1.55vw,20px);font-weight:750;line-height:1.5;min-height:3em;border-top:1px solid #dfe5d9;padding-top:9px;word-break:keep-all;overflow-wrap:anywhere}
 @media(max-width:900px){.v9-notesgrid{grid-template-columns:repeat(2,1fr)}.v9-presentpoints .v9-daycard{padding:9px 4px}.v9-dayreason{font-size:13px}}
 </style>`);
+
+
+/* V10 editable weekly promise */
+function v10SavePromise(i){
+ const input=document.getElementById('v10-promise'),value=input?.value.trim();
+ if(!value){toast('약속 문구를 입력해 주세요.');return;}
+ const r=record(i);
+ r.promise=value;
+ if(Array.isArray(r.goals)&&r.goals.length===1)r.goals[0].text=value;
+ save();render();toast('이번 주 약속 문구를 저장했어요.');
+}
+const v10OldEdit=edit;
+edit=function(){
+ const html=v10OldEdit(),r=record(selected),needle='<p class="hint">기존 약속판과 그림은 그대로 유지해요. 필요하지 않으면 수정하지 않아도 됩니다.</p>';
+ if(!html.includes(needle))return html;
+ const control='<label class="v10-label" for="v10-promise">이번 주 약속 문구 수정</label>'+
+ '<div class="v10-row"><input id="v10-promise" maxlength="120" value="'+esc(r.promise||db.students[selected].promise||'')+'" placeholder="예: 차례대로 줄을 서요"><button class="primary" onclick="v10SavePromise('+selected+')">저장</button></div>'+
+ '<p class="hint">이번 주 문구만 수정합니다. 과거 기록은 유지되며, 이미지 파일에 포함된 글자는 변경되지 않습니다.</p>';
+ return html.replace(needle,control);
+};
+document.head.insertAdjacentHTML('beforeend',`<style>.v10-label{display:block;margin:12px 0 6px;font-size:18px;font-weight:850;color:#385e46}.v10-row{display:flex;gap:9px}.v10-row input{min-width:0;font-size:20px;font-weight:750}.v10-row button{white-space:nowrap}@media(max-width:600px){.v10-row{flex-direction:column}}</style>`);
