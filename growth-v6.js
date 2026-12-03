@@ -322,3 +322,165 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 .v7-compare{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px auto}.v7-compare>div{background:#ecf4e9;border-radius:18px;padding:16px;display:grid;gap:10px;text-align:center}.v7-compare>div+div{background:#edf1f9}.v7-compare span{font-size:clamp(16px,2vw,25px);font-weight:800}.v7-compare strong{font-size:clamp(21px,3.4vw,45px);line-height:1.5}
 @media(max-width:750px){.v7-goalrate{grid-template-columns:1fr;text-align:center}.v7-goaltext{text-align:center}.v7-rating button{min-height:70px}.v7-compare{grid-template-columns:1fr}}
 </style>`);
+
+
+/* V8 minimalist four-screen review */
+// Preserve all older records and cloud data. New fields are strictly additive.
+const v8OldTotal=total;
+total=function(r){return v8OldTotal(r)+(r.v8WeeklySelfScore>=1&&r.v8WeeklySelfScore<=5&&!r.fridayBonusEnabled?1:0);};
+function v8SetSelf(i,n){
+ const r=record(i);
+ if(!Number.isInteger(n)||n<1||n>5)return;
+ r.v8WeeklySelfScore=n;
+ // Legacy V7 per-goal scores stay in backups, but cannot award a second point.
+ r.fridayBonusEnabled=false;
+ save();render();
+}
+function v8Note(i,key,value){const r=record(i);r[key]=value;save();}
+function v8ScoreInput(i,j,value){
+ const r=record(i);
+ const n=value===''?null:Number(value);
+ if(n!==null&&(!Number.isInteger(n)||n<0||n>5))return;
+ // Previously recorded scores are not altered until a teacher explicitly edits them.
+ r.scores[j]=n;
+ r.scoreV5??=[false,false,false,false,false];
+ r.scoreV6??=[false,false,false,false,false];
+ r.scoreV5[j]=false;r.scoreV6[j]=false;
+ r.fridayTeacherEdited??=[false,false,false,false,false];r.fridayTeacherEdited[j]=true;
+ save();render();
+}
+function v8NoteValue(r,key){return r[key]||'';}
+function v8ScoreCell(i,j){
+ const r=record(i),n=r.scores[j];
+ return '<select aria-label="'+esc(db.students[i].name)+' '+DAYS[j]+' 점수" onchange="v8ScoreInput('+i+','+j+',this.value)">'+
+ '<option value="" '+(n===null?'selected':'')+'>—</option>'+
+ [0,1,2,3,4,5].map(x=>'<option value="'+x+'" '+(n===x?'selected':'')+'>'+x+'</option>').join('')+
+ '</select>';
+}
+function v8UploadStory(i,files){
+ const old=selected;selected=i;
+ Promise.resolve(attachStories(files)).finally(()=>{selected=old;});
+}
+const v8PriorHome=home;
+home=function(){
+ return '<section class="v6-welcome"><div><small>HAEOREUM · WEEKLY GROWTH</small><h1>이번 주도 한 걸음 더 🌱</h1><p>점수와 짧은 메모만 남기면 금요일 발표가 준비돼요.</p></div><div class="v6-sun" aria-hidden="true">☀</div></section>'+
+ '<section class="panel"><div class="row between"><h2>① 이번 주 점수 한눈에 입력</h2><button class="primary" onclick="startPresent()">🎉 금요일 돌아보기 시작</button></div>'+
+ '<p class="hint">월~금 각 5점 만점 · 특별 칭찬 점수는 기존 기록 그대로 유지 · 빈칸은 미평가입니다.</p>'+
+ '<div class="v5-tablewrap"><table class="v5-table v8-table"><thead><tr><th>학생</th>'+
+ DAYS.map(d=>'<th>'+d+'</th>').join('')+'<th>총점</th></tr></thead><tbody>'+
+ db.students.map((s,i)=>'<tr><th><button onclick="selected='+i+';tab(\'edit\')">'+esc(s.name)+'</button></th>'+
+ DAYS.map((_,j)=>'<td>'+v8ScoreCell(i,j)+'</td>').join('')+
+ '<td><strong class="v5-total-sm">'+weekTotal(record(i))+'</strong><button onclick="selected='+i+';tab(\'edit\')">메모</button></td></tr>').join('')+
+ '</tbody></table></div>'+
+ '<div class="row between"><p class="hint">학생 이름이나 메모 버튼을 누르면 칭찬과 다음 약속만 기록할 수 있어요.</p>'+
+ '<button onclick="cloudPush(true)">☁️ 지금 클라우드 저장</button></div></section>'+
+ '<section class="panel"><h2>② 금요일 함께 돌아볼 친구</h2><div class="row">'+
+ db.students.map((s,i)=>'<label class="choice"><input type="checkbox" style="width:auto" '+(db.attendance[i]?'checked':'')+' onchange="toggleAttend('+i+',this.checked)"> '+esc(s.name)+'</label>').join('')+
+ '</div><p class="hint">발표는 학생마다 4장: 약속판 → 점수와 자기평가 → 칭찬 → 다음 약속</p></section>';
+};
+edit=function(){
+ const i=selected,s=db.students[i],r=record(i),photos=storyImages(r).filter(validImage);
+ return '<section class="panel v8-edit"><div class="row between"><h2>✏️ '+esc(s.name)+' · 1분 기록</h2><button onclick="tab(\'home\')">← 전체 학생 점수</button></div>'+
+ '<div class="row v8-students">'+db.students.map((x,j)=>'<button class="'+(i===j?'active':'')+'" onclick="switchStudent('+j+')">'+esc(x.name)+'</button>').join('')+'</div>'+
+ '<div class="v8-promise"><img src="'+studentPoster(s)+'" alt="이번 주 약속판"><div><small>① 기존 이번 주 약속판</small><h2>'+esc(r.promise||s.promise||'이번 주 약속')+'</h2><p class="hint">기존 약속판과 그림은 그대로 유지해요. 필요하지 않으면 수정하지 않아도 됩니다.</p></div></div>'+
+ '<div class="v8-formbox"><h3>② 이번 주 점수</h3><div class="v8-scoregrid">'+DAYS.map((d,j)=>'<label><span>'+d+'요일</span>'+v8ScoreCell(i,j)+'</label>').join('')+'</div><div class="v8-scoretotal">이번 주 합계 <strong>'+weekTotal(r)+'</strong></div></div>'+
+ '<div class="v8-formbox"><label class="v8-label" for="v8-positive">③ 이번 주 잘한 행동 🌟</label>'+
+ '<textarea id="v8-positive" rows="2" placeholder="예: 어려운 문제를 포기하지 않고 끝까지 풀었어요." oninput="v8Note('+i+',\'positive\',this.value)">'+esc(r.positive||'')+'</textarea></div>'+
+ '<div class="v8-formbox"><label class="v8-label" for="v8-next">④ 다음 주에 지킬 약속 🌱</label>'+
+ '<textarea id="v8-next" rows="2" placeholder="예: 친구가 이야기할 때 말을 끝까지 들어요." oninput="v8Note('+i+',\'next\',this.value)">'+esc(r.next||'')+'</textarea><p class="hint">비워 두면 기존 약속을 계속 이어가요. 금요일 발표를 마치면 다음 주 약속으로 적용돼요.</p></div>'+
+ '<div class="v8-formbox"><label class="v8-label">📖 특별한 사회성 이야기 이미지 (선택)</label>'+
+ '<input type="file" accept="image/png,image/jpeg,image/webp" multiple onchange="v8UploadStory('+i+',this.files)">'+
+ (photos.length?'<div class="v8-storythumbs">'+photos.map((img,j)=>'<div><img src="'+img+'" alt="사회성 이야기 '+(j+1)+'"><button onclick="deleteStory('+j+')">삭제</button></div>').join('')+'</div>':'<p class="hint">특별히 필요할 때만 그림을 추가해 주세요. 첨부하지 않아도 발표할 수 있습니다.</p>')+'</div>'+
+ '<div class="row between"><span class="hint">✍ 입력 내용은 자동 저장됩니다.</span><button class="primary" onclick="startPresent()">🎉 발표 화면 확인</button></div></section>';
+};
+let v8Stage=0,v8Story=0;
+function v8CurrentGoals(r,s){return v4Goals(r,s).filter(g=>g.text).slice(0,2);}
+function v8NextText(r,s){return (r.next||'').trim()||v8CurrentGoals(r,s).map(g=>g.text).join(' / ')||r.promise||s.promise||'이번 주 약속';}
+function v8Picture(s,r){
+ // An uploaded promise board is the source of truth for the current promise.
+ return '<img class="v8-mainposter" src="'+studentPoster(s)+'" alt="'+esc(s.name)+'의 약속판">';
+}
+function v8StageView(i,s,r){
+ if(v8Stage===0)return '<h1>① 이번 주 나의 약속</h1><p class="v8-intro">나는 어떤 약속을 지키기로 했을까요?</p>'+
+ '<div class="v8-stage-one">'+v8Picture(s,r)+'<div class="v8-statement">'+esc(r.promise||s.promise||'이번 주 약속')+'</div></div>';
+ if(v8Stage===1)return '<h1>② 이번 주 점수와 나의 생각</h1>'+
+ '<div class="v8-points">'+DAYS.map((d,j)=>'<div><span>'+d+'요일</span><strong>'+(r.scores[j]===null?'—':r.scores[j])+'</strong><small>'+(r.plus[j]?'특별 칭찬 +'+r.plus[j]:'5점 만점')+'</small></div>').join('')+'</div>'+
+ '<div class="v8-totals"><div><span>이번 주 총점</span><strong>'+weekTotal(r)+'</strong></div><div><span>이번 주 나는 몇 점?</span><div class="v8-selfbuttons">'+[1,2,3,4,5].map(n=>'<button class="'+(r.v8WeeklySelfScore===n?'chosen':'')+'" onclick="v8SetSelf('+i+','+n+')">'+n+'</button>').join('')+'</div></div></div>'+
+ '<p class="v8-reflectcaption">'+(r.v8WeeklySelfScore?'나는 '+r.v8WeeklySelfScore+'점이라고 생각했어요. 스스로 돌아본 노력 +1점!':'이번 주 약속을 얼마나 지켰는지 생각하고 1~5점을 눌러요. 솔직히 답하면 +1점!')+'</p>';
+ if(v8Stage===2)return '<h1>③ 선생님이 찾은 멋진 모습 🌟</h1>'+
+ '<div class="v8-praise"><div class="v8-praiseicon">🌻</div><div>'+esc(r.positive||'이번 주 내가 노력한 모습을 함께 찾아봐요!').replace(/\n/g,'<br>')+'</div></div>'+
+ '<p class="v8-encourage">친구의 노력을 함께 응원해요! 👏</p>';
+ const imgs=storyImages(r).filter(validImage),message=v8NextText(r,s);
+ return '<h1>④ 다음 주에 지킬 약속 🌱</h1>'+
+ '<div class="v8-nextmain">'+v5Picture(message)+'<div class="v8-statement">'+esc(message).replace(/\n/g,'<br>')+'</div></div>'+
+ (imgs.length?'<div class="v8-stories"><h2>📖 함께 보는 사회성 이야기</h2>'+
+ '<img src="'+imgs[Math.min(v8Story,imgs.length-1)]+'" alt="사회성 이야기 '+(v8Story+1)+'" onclick="showFullCoachImage(this.src)">'+
+ '<div class="row between"><button onclick="v8Story=Math.max(0,v8Story-1);render()">◀ 이전 그림</button><strong>'+(v8Story+1)+' / '+imgs.length+'</strong><button onclick="v8Story=Math.min('+(imgs.length-1)+',v8Story+1);render()">다음 그림 ▶</button></div></div>':'')+
+ '<p class="v8-encourage">다음 주에도 한 걸음 더 성장해요!</p>';
+}
+function v8ApplyNext(i){
+ const r=record(i),s=db.students[i],newText=v8NextText(r,s),nextWeek=v4Next(week);
+ const existing=db.weeks[nextWeek]?.[s.id];
+ const newly=!!(r.next||'').trim();
+ if(existing && (existing.fridayTeacherEdited?.some(Boolean)||existing.scores.some(x=>x!==null)) && existing.promise!==newText){
+  toast('다음 주에 이미 기록이 있어 약속은 자동 변경하지 않았어요.');return;
+ }
+ if(newly){
+   const nr=record(i,nextWeek);
+   const g={text:newText,steps:[],image:'',stepImages:[]};
+   nr.goals=[g];nr.promise=newText;nr.how='';r.confirmedNextGoals=[g];
+   r.chosenGoal=newText;
+   save();
+ }
+}
+function v8Move(delta){
+ if(delta>0){
+  if(v8Stage<3)v8Stage++;
+  else{
+   if(presentPeople.length){v8ApplyNext(presentPeople[presentIdx]);presentIdx++;}
+   v8Stage=0;v8Story=0;
+   if(presentIdx>=presentPeople.length){presentPeople=[];presentIdx=0;tab('finish');return;}
+  }
+ }else{if(v8Stage>0)v8Stage--;else if(presentIdx>0){presentIdx--;v8Stage=3;}}
+ v8Story=0;render();window.scrollTo(0,0);
+}
+const v8BeforeStart=startPresent;
+startPresent=function(){v8Stage=0;v8Story=0;v8BeforeStart();};
+present=function(){
+ if(!presentPeople.length)presentPeople=db.students.map((_,i)=>i).filter(i=>db.attendance[i]);
+ if(!presentPeople.length)return '<section class="panel">발표할 친구를 선택해 주세요.</section>';
+ presentIdx=Math.max(0,Math.min(presentIdx,presentPeople.length-1));
+ const i=presentPeople[presentIdx],s=db.students[i],r=record(i);
+ return '<section class="panel v4-present v8-present"><div class="v4-top">'+
+ '<button onclick="tab(\'home\')">✕ 발표 종료</button>'+
+ '<b>'+esc(s.name)+' · '+(presentIdx+1)+'/'+presentPeople.length+'명</b>'+
+ '<button onclick="tryFullscreen()">⛶ 전체 화면</button></div>'+
+ '<div class="v8-progress">'+[0,1,2,3].map(n=>'<span class="'+(n===v8Stage?'on':'')+'">'+(n+1)+'</span>').join('')+'</div>'+
+ '<div class="v8-stage">'+v8StageView(i,s,r)+'</div>'+
+ '<div class="v4-nav"><button onclick="v8Move(-1)">◀ 이전</button><button onclick="v8Skip()">잠시 쉬기 / 다음 친구</button><button class="primary" onclick="v8Move(1)">'+(v8Stage===3?'다음 친구':'다음 화면')+' ▶</button></div></section>';
+};
+function v8Skip(){
+ if(!confirm('이번 친구의 발표를 여기서 마치고 다음 친구로 넘어갈까요?'))return;
+ v8ApplyNext(presentPeople[presentIdx]);presentIdx++;v8Stage=0;v8Story=0;
+ if(presentIdx>=presentPeople.length){presentPeople=[];presentIdx=0;tab('finish');}else render();
+}
+// Keep Settings cloud-login, manual backup, and previously stored detail fields.
+document.querySelector('#tabs button[data-tab="coach"]')?.remove();
+document.querySelector('#tabs button[data-tab="dailyMenu"]')?.remove();
+document.querySelector('#tabs button[data-tab="badges"]')?.remove();
+document.querySelector('#tabs button[data-tab="print"]')?.remove();
+document.querySelector('#tabs button[data-tab="history"]')?.remove();
+document.querySelector('#tabs button[data-tab="edit"]').textContent='✏️ 간편 메모';
+document.querySelector('#tabs button[data-tab="present"]').textContent='🎉 금요일 발표';
+document.head.insertAdjacentHTML('beforeend',`<style>
+.v8-table select{font-size:24px;text-align:center;font-weight:900;max-width:95px}.v8-table .v5-total-sm{font-size:21px}.v8-table th button{min-width:85px}
+.v8-students{margin:14px 0}.v8-promise{display:grid;grid-template-columns:140px 1fr;gap:20px;align-items:center;background:#f3f7ed;border-radius:18px;padding:16px;margin:18px 0}.v8-promise img{width:140px;max-height:185px;object-fit:contain}.v8-promise h2{font-size:24px;margin:7px 0}.v8-promise small{font-weight:800;color:#5f8b70}
+.v8-formbox{background:#fffdfa;border:1px solid #e1e8dc;border-radius:18px;padding:20px;margin:16px 0}.v8-formbox h3{margin:0 0 12px}.v8-formbox textarea{font-size:19px;min-height:88px;margin-top:10px;line-height:1.6}.v8-label{font-size:22px;font-weight:900;color:#385d44}
+.v8-scoregrid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.v8-scoregrid label{display:grid;text-align:center;gap:8px;background:#edf5ec;border-radius:12px;padding:12px}.v8-scoregrid label span{font-size:19px;font-weight:800}.v8-scoregrid select{font-size:30px;font-weight:900;text-align:center}.v8-scoretotal{text-align:right;margin:12px 0;font-size:18px}.v8-scoretotal strong{font-size:27px;color:#3b7955}.v8-storythumbs{display:flex;flex-wrap:wrap;gap:12px;margin-top:15px}.v8-storythumbs>div{display:grid;gap:5px}.v8-storythumbs img{max-height:130px;max-width:180px;object-fit:contain;border-radius:10px}
+.v8-present{text-align:center;min-height:83vh}.v8-present h1{font-size:clamp(29px,4.2vw,60px);margin:14px 0;color:#355e47}.v8-progress{display:flex;justify-content:center;gap:16px;margin:15px}.v8-progress span{display:grid;place-items:center;border-radius:50%;width:33px;height:33px;background:#e9e8dd;color:#6b806f;font-weight:900}.v8-progress span.on{background:#4b8867;color:white}.v8-stage{min-height:56vh}
+.v8-stage-one{display:grid;grid-template-columns:minmax(260px,46%) 1fr;align-items:center;gap:30px;background:#f7faf3;border-radius:20px;padding:20px}.v8-mainposter{max-height:51vh;max-width:100%;object-fit:contain}.v8-statement{font-size:clamp(26px,4vw,55px);font-weight:950;line-height:1.5;word-break:keep-all}.v8-intro{font-size:clamp(17px,2.2vw,27px);margin:5px 0 18px;color:#6d806d}
+.v8-points{display:grid;grid-template-columns:repeat(5,1fr);gap:13px}.v8-points>div{border-radius:20px;background:#f1f5ed;padding:14px;display:grid;gap:4px}.v8-points span{font-size:clamp(17px,2vw,28px);font-weight:900}.v8-points strong{font-size:clamp(44px,6vw,88px);line-height:1.2}.v8-points small{font-size:14px;color:#59765b}.v8-totals{display:grid;grid-template-columns:1fr 1.6fr;gap:14px;margin-top:18px}.v8-totals>div{border-radius:20px;background:#fff1ce;padding:16px;display:grid;gap:8px;align-items:center}.v8-totals>div+div{background:#e8f5e8}.v8-totals span{font-size:clamp(18px,2.2vw,29px);font-weight:850}.v8-totals>div>strong{font-size:clamp(46px,7vw,100px)}.v8-selfbuttons{display:flex;gap:10px;justify-content:center}.v8-selfbuttons button{background:white;border:3px solid #d0dfcf;border-radius:16px;min-width:60px;font-size:clamp(28px,4vw,55px);padding:12px 5px}.v8-selfbuttons button.chosen{background:#bce5c0;border-color:#3c8b57}.v8-reflectcaption{font-size:clamp(16px,2.2vw,26px);font-weight:800;color:#507755}
+.v8-praise{border-radius:26px;background:#e5f5e5;padding:36px 25px;min-height:44vh;display:flex;align-items:center;justify-content:center;gap:25px;font-size:clamp(29px,4.2vw,60px);font-weight:900;line-height:1.5;white-space:normal;word-break:keep-all}.v8-praiseicon{font-size:90px}.v8-encourage{font-size:clamp(19px,2.5vw,30px);font-weight:850;color:#588268}
+.v8-nextmain{display:flex;justify-content:center;align-items:center;gap:28px;background:#f1f8ee;padding:23px;border-radius:23px}.v8-nextmain .v5-art,.v8-nextmain .v4-autoart{max-width:280px}.v8-stories{margin-top:20px}.v8-stories img{max-height:35vh;max-width:100%;object-fit:contain;cursor:zoom-in;border-radius:12px}.v8-stories h2{font-size:23px}.v8-stories .row{max-width:640px;margin:auto}
+@media(max-width:800px){.v8-stage-one,.v8-totals{grid-template-columns:1fr}.v8-stage-one{gap:8px}.v8-mainposter{max-height:32vh}.v8-scoregrid{gap:4px}.v8-scoregrid label{padding:5px}.v8-scoregrid select{font-size:20px}.v8-points{gap:4px}.v8-points>div{padding:7px 2px}.v8-points small{font-size:10px}.v8-selfbuttons button{min-width:38px}.v8-praise{flex-direction:column;min-height:30vh;padding:20px}.v8-nextmain{flex-direction:column}.v8-students button{padding:7px}}
+</style>`);
